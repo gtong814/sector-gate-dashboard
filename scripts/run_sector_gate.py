@@ -51,7 +51,14 @@ def generate_demo_market_data(cfg: SectorGateConfig) -> Tuple[pd.DataFrame, pd.D
     dates = pd.bdate_range("2005-01-03", periods=5730)
 
     sector_map: Dict[str, str] = {}
-    sectors = ["Healthcare", "Software", "Semiconductors", "Energy", "Financials", "Industrials"]
+    sectors = [
+        "Index_Tech",
+        "Internet_AI",
+        "Pharma_Bio",
+        "EV_Hardware",
+        "Finance_Ins",
+        "Resource_Gold",
+    ]
     tickers: List[str] = []
     for sec in sectors:
         for i in range(20):
@@ -85,15 +92,15 @@ def load_yfinance_market_data(
     sector_tickers: Dict[str, List[str]] | None = None,
     period: str = "5y",
 ) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, str]]:
-    """以 yfinance 抓取真實日線收盤價與報酬率；失敗或資料不足時回退至 Demo 數據。"""
+    """以 yfinance 抓取港股通／核心板塊日線收盤價與報酬率；失敗或資料不足時回退至 Demo 數據。"""
     if sector_tickers is None:
         sector_tickers = {
-            "Healthcare": ["XLV", "IBB", "VHT"],
-            "Software": ["IGV", "SKYY", "WCLD"],
-            "Semiconductors": ["SMH", "SOXX", "XSD"],
-            "Energy": ["XLE", "OIH", "XOP"],
-            "Financials": ["XLF", "KBE", "KRE"],
-            "Industrials": ["XLI", "ITA", "JETS"],
+            "Index_Tech": ["2800.HK", "3033.HK", "0700.HK"],
+            "Internet_AI": ["9988.HK", "3690.HK", "01686.HK"],
+            "Pharma_Bio": ["1177.HK", "2269.HK", "06693.HK"],
+            "EV_Hardware": ["1810.HK", "9880.HK", "02276.HK"],
+            "Finance_Ins": ["2318.HK", "0388.HK", "00697.HK"],
+            "Resource_Gold": ["2899.HK", "01787.HK", "00883.HK"],
         }
 
     sector_map: Dict[str, str] = {}
@@ -382,7 +389,7 @@ def main() -> None:
             "total_trading_days": int(len(close_df)),
             "total_tickers": int(close_df.shape[1]),
             "total_sectors": int(ranking_df.shape[0]),
-            "note": "Live yfinance sector ETF dataset (with demo fallback).",
+            "note": "Live yfinance HK Stock Connect / sector dataset (with demo fallback).",
         },
         "config": {
             "horizon_days": cfg.horizon_days,
