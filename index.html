@@ -273,7 +273,6 @@
        const lBody = document.querySelector("#leaderTable tbody");
        lBody.innerHTML = data.leader_count_gate_sweep.map(r => `
         <tr>
-              <tr>
           <td>&lt; ${r.threshold}</td>
           <td>${(r.full_gate_days ?? r.trigger_days ?? r.gate_days ?? r.days) ?? "—"}${r.full_gate_ratio != null ? " (" + fmtPct(r.full_gate_ratio) + ")" : ""}</td>
           <td class="${clsSign(r.full_strat_cum_ret)}">${fmtPct(r.full_strat_cum_ret)}</td>
