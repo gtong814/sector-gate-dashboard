@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import json
-from dataclasses import asdict, dataclass
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable, Literal
+from typing import Dict, List, Tuple
+import json
 
 import numpy as np
 import pandas as pd
@@ -18,180 +18,179 @@ class SectorGateConfig:
     split_ratio: float = 0.5
     random_seed: int = 42
     lag_signal: int = 1
-    gate_exposure_multiplier: float = 0.0
+    gate_exposure_multiplier: float = 0.0  # 0.0 = 全停手；0.5 = 半倉
 
 
-def _group_columns_by_sector(
-    columns: Iterable[str],
-    sector_map: dict[str, str],
-    default_sector: str = "Other",
-) -> dict[str, list[str]]:
-    grouped: dict[str, list[str]] = {}
-    for col in columns:
-        sec = sector_map.get(col, default_sector)
-        grouped.setdefault(sec, []).append(col)
-    return grouped
+def _safe_bool_series(series: pd.Series, index: pd.Index) -> pd.Series:
+    """將可能含 object / NA 的布爾序列安全對齊到指定 index，避免 pandas FutureWarning。"""
+    s = series.reindex(index)
+    if pd.api.types.is_bool_dtype(s.dtype):
+        return s.fillna(False).astype(bool)
+    s_bool = s.astype("boolean")
+    return s_bool.fillna(False).astype(bool)
 
 
-def compute_sector_breadth_and_rs(
+def _calc_max_drawdown(cum_ret: pd.Series) -> float:
+    """由累積報酬序列（如 0.25 代表 +25%）計算最大回撤（負值）。"""
+    wealth = 1.0 + cum_ret.fillna(0.0)
+    peak = wealth.cummax()
+    dd = (wealth / peak.replace(0.0, np.nan)) - 1.0
+    val = float(dd.min()) if len(dd) else 0.0
+    return 0.0 if np.isnan(val) else val
+
+
+def _calc_sharpe(ret: pd.Series, periods_per_year: int = 252) -> float:
+    r = ret.dropna()
+    if len(r) < 2:
+        return 0.0
+    std = float(r.std(ddof=1))
+    if std == 0.0 or np.isnan(std):
+        return 0.0
+    return float((r.mean() / std) * np.sqrt(periods_per_year))
+
+
+def generate_demo_market_data(cfg: SectorGateConfig) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, str]]:
+    """產生示範用日線收盤價與報酬率（可替換為真實行情 API / CSV）。"""
+    rng = np.random.default_rng(cfg.random_seed)
+    dates = pd.bdate_range("2005-01-03", periods=5730)
+
+    sector_map: Dict[str, str] = {}
+    sectors = ["Healthcare", "Software", "Semiconductors", "Energy", "Financials", "Industrials"]
+    tickers: List[str] = []
+    for sec in sectors:
+        for i in range(20):
+            t = f"{sec[:3].upper()}_{i:02d}"
+            tickers.append(t)
+            sector_map[t] = sec
+
+    # 模擬共同因子 + 板塊輪動週期 + 個股噪聲
+    t_idx = np.arange(len(dates), dtype=float)
+    regime_wave = np.sin(t_idx / 260.0) * 0.0004
+    base_drift = np.where(t_idx < len(dates) * cfg.split_ratio, 0.00055, -0.00005)
+
+    market_ret = rng.normal(base_drift + regime_wave * 0.5, 0.011, size=len(dates))
+    sector_factors = {}
+    for idx, sec in enumerate(sectors):
+        phase = idx * 1.05
+        sec_drift = 0.0003 * np.sin(t_idx / 190.0 + phase)
+        sector_factors[sec] = market_ret + rng.normal(sec_drift, 0.006, size=len(dates))
+
+    ret_cols = {}
+    for t in tickers:
+        sec = sector_map[t]
+        ret_cols[t] = 0.65 * sector_factors[sec] + rng.normal(0.0, 0.014, size=len(dates))
+
+    asset_ret_df = pd.DataFrame(ret_cols, index=dates)
+    close_df = 100.0 * (1.0 + asset_ret_df).cumprod()
+    return close_df, asset_ret_df, sector_map
+
+
+def compute_sector_metrics(
     close_df: pd.DataFrame,
     asset_ret_df: pd.DataFrame,
-    benchmark_ret: pd.Series,
-    sector_map: dict[str, str],
-    ma_window: int = 50,
-    rs_lookback: int = 63,
-    mansfield_norm_window: int = 252,
-    default_sector: str = "Other",
-) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    common_cols = [c for c in close_df.columns if c in asset_ret_df.columns]
-    close_sub = close_df[common_cols]
-    ret_sub = asset_ret_df[common_cols].reindex(close_sub.index)
-    bench_aligned = benchmark_ret.reindex(close_sub.index).fillna(0.0)
+    sector_map: Dict[str, str],
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.Series]:
+    """計算各板塊 MA50 市寬、63 日 RS 差值、Mansfield RS 近似值與每日板塊報酬。"""
+    ma50 = close_df.rolling(50, min_periods=20).mean()
+    above_ma50 = (close_df > ma50).astype(float)
 
-    ma_df = close_sub.rolling(ma_window, min_periods=ma_window).mean()
-    above_ma_bool = close_sub > ma_df
-    valid_close = close_sub.notna()
+    bench_close = close_df.mean(axis=1)
+    bench_ret = asset_ret_df.mean(axis=1)
+    bench_ret_63d = bench_close.pct_change(63)
 
-    asset_cum = (1.0 + ret_sub.fillna(0.0)).rolling(rs_lookback, min_periods=rs_lookback).apply(
-        np.prod, raw=True
-    ) - 1.0
-    bench_cum = (1.0 + bench_aligned).rolling(rs_lookback, min_periods=rs_lookback).apply(
-        np.prod, raw=True
-    ) - 1.0
+    sectors = sorted(set(sector_map.values()))
+    sector_ret_dict: Dict[str, pd.Series] = {}
+    sector_breadth_dict: Dict[str, pd.Series] = {}
+    sector_rs_dict: Dict[str, pd.Series] = {}
 
-    rel_ratio = (1.0 + asset_cum).div((1.0 + bench_cum).replace(0.0, np.nan), axis=0)
-    mansfield_approx = rel_ratio / rel_ratio.rolling(
-        mansfield_norm_window, min_periods=max(20, mansfield_norm_window // 4)
-    ).mean() - 1.0
+    for sec in sectors:
+        cols = [c for c, s in sector_map.items() if s == sec and c in close_df.columns]
+        sec_close = close_df[cols].mean(axis=1)
+        sec_ret = asset_ret_df[cols].mean(axis=1)
+        sec_breadth = above_ma50[cols].mean(axis=1)
 
-    grouped = _group_columns_by_sector(common_cols, sector_map, default_sector=default_sector)
+        rs_spread = sec_close.pct_change(63) - bench_ret_63d
+        rel_line = sec_close / bench_close.replace(0.0, np.nan)
+        rel_ma252 = rel_line.rolling(252, min_periods=60).mean()
+        mansfield_approx = (rel_line / rel_ma252.replace(0.0, np.nan)) - 1.0
 
-    above_ma_dict: dict[str, pd.Series] = {}
-    rs_spread_dict: dict[str, pd.Series] = {}
-    mansfield_dict: dict[str, pd.Series] = {}
+        sector_ret_dict[sec] = sec_ret
+        sector_breadth_dict[sec] = sec_breadth
+        sector_rs_dict[sec] = rs_spread.fillna(0.0) * 0.5 + mansfield_approx.fillna(0.0) * 0.5
 
-    for sec, cols in grouped.items():
-        denom = valid_close[cols].sum(axis=1).replace(0, np.nan)
-        above_ma_dict[sec] = above_ma_bool[cols].sum(axis=1) / denom
-        spread_cols = asset_cum[cols].sub(bench_cum, axis=0)
-        rs_spread_dict[sec] = spread_cols.mean(axis=1)
-        mansfield_dict[sec] = mansfield_approx[cols].mean(axis=1)
+    sector_ret_df = pd.DataFrame(sector_ret_dict, index=close_df.index)
+    breadth_df = pd.DataFrame(sector_breadth_dict, index=close_df.index)
+    rs_df = pd.DataFrame(sector_rs_dict, index=close_df.index)
 
-    return (
-        pd.DataFrame(above_ma_dict, index=close_sub.index),
-        pd.DataFrame(rs_spread_dict, index=close_sub.index),
-        pd.DataFrame(mansfield_dict, index=close_sub.index),
-    )
+    last_date = close_df.index[-1]
+    rows = []
+    for sec in sectors:
+        cols = [c for c, s in sector_map.items() if s == sec and c in close_df.columns]
+        sec_close = close_df[cols].mean(axis=1)
+        rs_spread_val = float((sec_close.pct_change(63) - bench_ret_63d).iloc[-1])
+        rel_line = sec_close / bench_close.replace(0.0, np.nan)
+        rel_ma252 = rel_line.rolling(252, min_periods=60).mean()
+        mansfield_val = float((rel_line / rel_ma252.replace(0.0, np.nan) - 1.0).iloc[-1])
 
+        rows.append(
+            {
+                "sector": sec,
+                "pct_above_ma50": round(float(breadth_df.loc[last_date, sec]), 4),
+                "rs_spread_63d": 0.0 if np.isnan(rs_spread_val) else rs_spread_val,
+                "mansfield_rs_approx": 0.0 if np.isnan(mansfield_val) else mansfield_val,
+            }
+        )
 
-def build_sector_summary_table(
-    sector_above_ma_df: pd.DataFrame,
-    sector_rs_df: pd.DataFrame,
-    sector_mansfield_df: pd.DataFrame,
-    as_of_date: pd.Timestamp | None = None,
-) -> pd.DataFrame:
-    dt = sector_above_ma_df.index[-1] if as_of_date is None else as_of_date
-    ma_row = sector_above_ma_df.loc[dt]
-    rs_row = sector_rs_df.loc[dt]
-    mf_row = sector_mansfield_df.loc[dt]
-    tbl = pd.DataFrame(
+    ranking_df = pd.DataFrame(rows).sort_values(
+        by=["rs_spread_63d", "pct_above_ma50"], ascending=[False, False]
+    ).reset_index(drop=True)
+    ranking_df["rs_rank"] = np.arange(1, len(ranking_df) + 1)
+
+    sector_rs_composite = pd.DataFrame(
         {
-            "sector": ma_row.index,
-            "pct_above_ma50": ma_row.values,
-            "rs_spread_63d": rs_row.values,
-            "mansfield_rs_approx": mf_row.values,
-            "rs_rank": rs_row.rank(ascending=False, method="min").astype(int).values,
-        }
+            sec: (
+                close_df[[c for c, s in sector_map.items() if s == sec]].mean(axis=1).pct_change(63)
+                - bench_ret_63d
+            )
+            for sec in sectors
+        },
+        index=close_df.index,
     )
-    return tbl.sort_values(["rs_rank", "pct_above_ma50"], ascending=[True, False]).reset_index(drop=True)
+
+    # 保護空 slice / 全 NaN 列，避免 RuntimeWarning
+    valid_rs_rows = sector_rs_composite.dropna(how="all")
+    if len(valid_rs_rows) > 0:
+        top2_mean = valid_rs_rows.apply(lambda r: np.nanmean(np.sort(r.dropna().to_numpy())[-2:]), axis=1)
+        top_rs_series = top2_mean.reindex(close_df.index).ffill().fillna(0.0)
+    else:
+        top_rs_series = pd.Series(0.0, index=close_df.index)
+
+    # 以等權板塊輪動策略作為基準策略
+    strategy_ret = sector_ret_df.mean(axis=1).fillna(0.0)
+    ranking_df["benchmark_ret_ref"] = float(bench_ret.iloc[-1])
+
+    summary_df = pd.DataFrame(
+        {
+            "strategy_ret": strategy_ret,
+            "benchmark_ret": bench_ret.fillna(0.0),
+            "strong_sector_count": ((breadth_df >= 0.5) & (rs_df >= 0.0)).sum(axis=1),
+        },
+        index=close_df.index,
+    )
+    return ranking_df.drop(columns=["benchmark_ret_ref"]), summary_df, top_rs_series
 
 
-def make_sector_leader_count_gate(
-    sector_above_ma_df: pd.DataFrame,
-    sector_rs_df: pd.DataFrame,
-    ma_ratio_cutoff: float = 0.50,
-    rs_spread_cutoff: float = 0.0,
-    direction: Literal["below", "above"] = "below",
-) -> Callable[[float], pd.Series]:
-    common_secs = sector_above_ma_df.columns.intersection(sector_rs_df.columns)
-    strong_sectors = (
-        (sector_above_ma_df[common_secs] >= ma_ratio_cutoff)
-        & (sector_rs_df[common_secs] >= rs_spread_cutoff)
-    ).sum(axis=1)
-
-    def _builder(min_strong_sectors: float) -> pd.Series:
-        if direction == "below":
-            return (strong_sectors < min_strong_sectors).fillna(False)
-        return (strong_sectors > min_strong_sectors).fillna(False)
-
-    return _builder
-
-
-def make_top_sector_rs_gate(
-    sector_rs_df: pd.DataFrame,
-    top_n_sectors: int = 2,
-    direction: Literal["below", "above"] = "below",
-) -> Callable[[float], pd.Series]:
-    sorted_rs = np.sort(np.nan_to_num(sector_rs_df.to_numpy(dtype=float), nan=-np.inf), axis=1)
-    k = min(top_n_sectors, sorted_rs.shape[1])
-    top_vals = np.where(np.isfinite(sorted_rs[:, -k:]), sorted_rs[:, -k:], np.nan)
-    top_rs_series = pd.Series(np.nanmean(top_vals, axis=1), index=sector_rs_df.index)
-
-    def _builder(threshold: float) -> pd.Series:
-        if direction == "below":
-            return (top_rs_series < threshold).fillna(False)
-        return (top_rs_series > threshold).fillna(False)
-
-    return _builder
-
-
-def _window_metrics(
-    strategy_ret: pd.Series,
-    benchmark_ret: pd.Series,
-    gate_mask: pd.Series,
-    horizon_days: int,
-    ann_factor: int,
-) -> dict[str, float]:
-    s, b = strategy_ret.align(benchmark_ret, join="inner")
-    s, b = s.dropna(), b.reindex(s.index).fillna(0.0)
-    if len(s) == 0:
-        return {
-            "gate_days": 0,
-            "gate_ratio": np.nan,
-            "strat_cum_ret": np.nan,
-            "excess_ret": np.nan,
-            "max_drawdown": np.nan,
-            "sharpe": np.nan,
-            f"fwd_{horizon_days}d_vol_ratio": np.nan,
-        }
-
-    eq_s = (1.0 + s).cumprod()
-    eq_b = (1.0 + b).cumprod()
-    cum_s = float(eq_s.iloc[-1] - 1.0)
-    cum_b = float(eq_b.iloc[-1] - 1.0)
-    max_dd = float((eq_s / eq_s.cummax() - 1.0).min())
-    std = float(s.std(ddof=1))
-    sharpe = float((s.mean() / std) * np.sqrt(ann_factor)) if std > 0 else np.nan
-
-    active_gate = gate_mask.reindex(s.index).fillna(False).to_numpy(dtype=bool)
-    b_arr = b.to_numpy(dtype=float)
-    base_vol = float(np.nanstd(b_arr, ddof=1))
-
-    fwd_vols = []
-    for idx in np.flatnonzero(active_gate):
-        end = idx + horizon_days
-        if end < len(b_arr):
-            w = b_arr[idx + 1 : end + 1]
-            fwd_vols.append(float(np.std(w, ddof=1)))
-
+def _window_metrics(ret_slice: pd.Series, bench_slice: pd.Series, cfg: SectorGateConfig) -> Dict[str, float]:
+    cum_s = float((1.0 + ret_slice).prod() - 1.0) if len(ret_slice) else 0.0
+    cum_b = float((1.0 + bench_slice).prod() - 1.0) if len(bench_slice) else 0.0
+    cum_series = (1.0 + ret_slice).cumprod() - 1.0
+    max_dd = _calc_max_drawdown(cum_series)
+    sharpe = _calc_sharpe(ret_slice, cfg.trading_days_per_year)
     return {
-        "gate_days": int(active_gate.sum()),
-        "gate_ratio": float(active_gate.mean()),
-        "strat_cum_ret": cum_s,
+        "cum_ret": cum_s,
         "excess_ret": cum_s - cum_b,
         "max_drawdown": max_dd,
         "sharpe": sharpe,
-        f"fwd_{horizon_days}d_vol_ratio": (float(np.mean(fwd_vols)) / base_vol) if (fwd_vols and base_vol > 0) else np.nan,
     }
 
 
@@ -200,13 +199,19 @@ def evaluate_gate(
     benchmark_ret: pd.Series,
     gate_series: pd.Series,
     cfg: SectorGateConfig,
-) -> dict[str, float]:
+) -> Dict[str, float]:
     idx = strategy_ret.index.union(benchmark_ret.index).sort_values()
     s_ret = strategy_ret.reindex(idx).fillna(0.0)
     b_ret = benchmark_ret.reindex(idx).fillna(0.0)
-    gate_lagged = gate_series.reindex(idx).fillna(False).shift(cfg.lag_signal).fillna(False).astype(bool)
 
-    exposure = np.where(gate_lagged, cfg.gate_exposure_multiplier, 1.0)
+    gate_bool = _safe_bool_series(gate_series, idx)
+    lag = max(int(cfg.lag_signal), 0)
+    if lag > 0:
+        gate_lagged = gate_bool.shift(lag, fill_value=False).astype(bool)
+    else:
+        gate_lagged = gate_bool
+
+    exposure = np.where(gate_lagged.to_numpy(), cfg.gate_exposure_multiplier, 1.0)
     gated_ret = pd.Series(s_ret.to_numpy() * exposure, index=idx)
 
     split_idx = int(len(idx) * cfg.split_ratio)
@@ -216,146 +221,137 @@ def evaluate_gate(
         "second_half": slice(split_idx, len(idx)),
     }
 
-    out: dict[str, float] = {}
+    out: Dict[str, float] = {
+        "gate_days": int(gate_bool.sum()),
+        "gate_ratio": float(gate_bool.mean()) if len(gate_bool) else 0.0,
+    }
+
     for name, sl in slices.items():
-        m = _window_metrics(
-            gated_ret.iloc[sl],
-            b_ret.iloc[sl],
-            gate_lagged.iloc[sl],
-            cfg.horizon_days,
-            cfg.trading_days_per_year,
-        )
-        for k, v in m.items():
-            out[f"{name}_{k}"] = v
+        m = _window_metrics(gated_ret.iloc[sl], b_ret.iloc[sl], cfg)
+        out[f"{name}_strat_cum_ret"] = m["cum_ret"]
+        out[f"{name}_excess_ret"] = m["excess_ret"]
+        out[f"{name}_max_drawdown"] = m["max_drawdown"]
+        out[f"{name}_sharpe"] = m["sharpe"]
+
+    # 計算閘門觸發後未來 horizon_days 的波幅倍率
+    base_vol = float(s_ret.rolling(cfg.horizon_days).std().mean())
+    gate_positions = np.flatnonzero(gate_lagged.to_numpy())
+    fwd_vols: List[float] = []
+    s_arr = s_ret.to_numpy()
+    for pos in gate_positions:
+        end = pos + cfg.horizon_days
+        if end < len(s_arr):
+            window = s_arr[pos:end]
+            if len(window) >= 5:
+                fwd_vols.append(float(np.std(window, ddof=1)))
+
+    if fwd_vols and base_vol > 0:
+        out["full_fwd_20d_vol_ratio"] = float(np.mean(fwd_vols) / base_vol)
+    else:
+        out["full_fwd_20d_vol_ratio"] = 1.0
+
     return out
 
 
-def sweep_thresholds(
+def run_placebo_test(
     strategy_ret: pd.Series,
     benchmark_ret: pd.Series,
-    gate_builder: Callable[[float], pd.Series],
-    thresholds: Iterable[float],
+    actual_gate_series: pd.Series,
     cfg: SectorGateConfig,
-) -> pd.DataFrame:
-    rows = []
-    for th in thresholds:
-        row = evaluate_gate(strategy_ret, benchmark_ret, gate_builder(th), cfg)
-        row["threshold"] = th
-        rows.append(row)
-    cols = ["threshold"] + [c for c in rows[0].keys() if c != "threshold"]
-    return pd.DataFrame(rows)[cols]
+) -> Dict[str, float]:
+    """隨機停手對照（Placebo Test）：固定觸發天數比例，打亂時間點做 N 次模擬。"""
+    idx = strategy_ret.index.union(benchmark_ret.index).sort_values()
+    actual_eval = evaluate_gate(strategy_ret, benchmark_ret, actual_gate_series, cfg)
+    target_ratio = actual_eval["gate_ratio"]
 
-
-def placebo_random_gate(
-    strategy_ret: pd.Series,
-    gate_series: pd.Series,
-    cfg: SectorGateConfig,
-) -> dict[str, float | int]:
     rng = np.random.default_rng(cfg.random_seed)
-    s_ret = strategy_ret.fillna(0.0)
-    n = len(s_ret)
-    gate_lagged = gate_series.reindex(s_ret.index).fillna(False).shift(cfg.lag_signal).fillna(False).to_numpy(dtype=bool)
-    n_gate_days = int(gate_lagged.sum())
+    n = len(idx)
+    n_gate = int(round(n * target_ratio))
 
-    actual_exp = np.where(gate_lagged, cfg.gate_exposure_multiplier, 1.0)
-    actual_eq = np.cumprod(1.0 + s_ret.to_numpy() * actual_exp)
-    actual_cum = float(actual_eq[-1] - 1.0)
-    actual_dd = float(np.min(actual_eq / np.maximum.accumulate(actual_eq) - 1.0))
+    rand_cum_rets: List[float] = []
+    rand_max_dds: List[float] = []
 
-    base_arr = s_ret.to_numpy(dtype=float)
-    rand_cums = np.empty(cfg.n_random_trials, dtype=float)
-    rand_dds = np.empty(cfg.n_random_trials, dtype=float)
-    all_idx = np.arange(n)
+    for _ in range(cfg.n_random_trials):
+        mask = np.zeros(n, dtype=bool)
+        if 0 < n_gate < n:
+            chosen = rng.choice(n, size=n_gate, replace=False)
+            mask[chosen] = True
+        rand_gate = pd.Series(mask, index=idx)
+        res = evaluate_gate(strategy_ret, benchmark_ret, rand_gate, cfg)
+        rand_cum_rets.append(res["full_strat_cum_ret"])
+        rand_max_dds.append(res["full_max_drawdown"])
 
-    for i in range(cfg.n_random_trials):
-        chosen = rng.choice(all_idx, size=min(n_gate_days, n), replace=False)
-        exp = np.ones(n, dtype=float)
-        exp[chosen] = cfg.gate_exposure_multiplier
-        eq = np.cumprod(1.0 + base_arr * exp)
-        rand_cums[i] = eq[-1] - 1.0
-        rand_dds[i] = float(np.min(eq / np.maximum.accumulate(eq) - 1.0))
+    ret_arr = np.asarray(rand_cum_rets, dtype=float)
+    dd_arr = np.asarray(rand_max_dds, dtype=float)
+
+    actual_ret = actual_eval["full_strat_cum_ret"]
+    actual_dd = actual_eval["full_max_drawdown"]
 
     return {
-        "gate_days": n_gate_days,
-        "actual_cum_ret": actual_cum,
-        "random_cum_ret_mean": float(np.mean(rand_cums)),
-        "cum_ret_percentile": float(np.mean(rand_cums <= actual_cum) * 100.0),
-        "actual_max_dd": actual_dd,
-        "random_max_dd_median": float(np.median(rand_dds)),
-        "dd_beats_random_pct": float(np.mean(rand_dds <= actual_dd) * 100.0),
+        "trials": cfg.n_random_trials,
+        "target_gate_ratio": round(float(target_ratio), 4),
+        "actual_cum_ret": round(float(actual_ret), 4),
+        "random_cum_ret_mean": round(float(np.mean(ret_arr)), 4),
+        "cum_ret_percentile": round(float((ret_arr <= actual_ret).mean() * 100.0), 2),
+        "actual_max_dd": round(float(actual_dd), 4),
+        "random_max_dd_median": round(float(np.median(dd_arr)), 4),
+        "dd_beats_random_pct": round(float((dd_arr >= actual_dd).mean() * 100.0), 2),
     }
 
 
 def main() -> None:
-    out_dir = Path("data")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    cfg = SectorGateConfig()
+    close_df, asset_ret_df, sector_map = generate_demo_market_data(cfg)
+    ranking_df, summary_df, top_rs_series = compute_sector_metrics(close_df, asset_ret_df, sector_map)
 
-    rng = np.random.default_rng(21)
-    dates = pd.bdate_range("2005-01-03", datetime.now().strftime("%Y-%m-%d"))
-    sectors = ["Semis", "Software", "Healthcare", "Energy", "Financials", "Industrials"]
-    tickers = [f"{sec[:3].upper()}_{i:02d}" for sec in sectors for i in range(20)]
-    prefix_to_sec = {
-        "SEM": "Semis",
-        "SOF": "Software",
-        "HEA": "Healthcare",
-        "ENE": "Energy",
-        "FIN": "Financials",
-        "IND": "Industrials",
-    }
-    sector_map = {t: prefix_to_sec[t.split("_")[0]] for t in tickers}
+    leader_thresholds = [1, 2, 3, 4]
+    leader_sweep = []
+    for thr in leader_thresholds:
+        gate = summary_df["strong_sector_count"] < thr
+        ev = evaluate_gate(summary_df["strategy_ret"], summary_df["benchmark_ret"], gate, cfg)
+        leader_sweep.append({"threshold": thr, **ev})
 
-    bench_ret = pd.Series(rng.normal(0.00032, 0.011, len(dates)), index=dates)
-    sec_factors = {s: rng.normal(0.0, 0.007, len(dates)) for s in sectors}
-    ret_cols = {
-        t: bench_ret.to_numpy() * 0.85 + sec_factors[sector_map[t]] + rng.normal(0.0, 0.014, len(dates))
-        for t in tickers
-    }
+    rs_thresholds = [-0.06, -0.02, 0.02, 0.06]
+    top2_rs_sweep = []
+    for thr in rs_thresholds:
+        gate = top_rs_series < thr
+        ev = evaluate_gate(summary_df["strategy_ret"], summary_df["benchmark_ret"], gate, cfg)
+        top2_rs_sweep.append({"threshold": thr, **ev})
 
-    asset_ret_df = pd.DataFrame(ret_cols, index=dates)
-    close_df = 100.0 * (1.0 + asset_ret_df).cumprod()
-    strat_ret = asset_ret_df.mean(axis=1)
-
-    sec_ma_df, sec_rs_df, sec_mansfield_df = compute_sector_breadth_and_rs(
-        close_df=close_df,
-        asset_ret_df=asset_ret_df,
-        benchmark_ret=bench_ret,
-        sector_map=sector_map,
-        ma_window=50,
-        rs_lookback=63,
+    placebo = run_placebo_test(
+        summary_df["strategy_ret"],
+        summary_df["benchmark_ret"],
+        summary_df["strong_sector_count"] < 3,
+        cfg,
     )
-
-    as_of = sec_ma_df.index[-1]
-    sector_tbl = build_sector_summary_table(sec_ma_df, sec_rs_df, sec_mansfield_df, as_of_date=as_of)
-
-    cfg = SectorGateConfig(horizon_days=20, n_random_trials=500, gate_exposure_multiplier=0.0)
-    leader_builder = make_sector_leader_count_gate(
-        sec_ma_df, sec_rs_df, ma_ratio_cutoff=0.50, rs_spread_cutoff=0.0, direction="below"
-    )
-    leader_grid = sweep_thresholds(strat_ret, bench_ret, leader_builder, [1, 2, 3, 4], cfg)
-
-    top_rs_builder = make_top_sector_rs_gate(sec_rs_df, top_n_sectors=2, direction="below")
-    top_rs_grid = sweep_thresholds(strat_ret, bench_ret, top_rs_builder, [-0.06, -0.02, 0.02, 0.06], cfg)
-    placebo_res = placebo_random_gate(strat_ret, leader_builder(3), cfg)
 
     payload = {
         "meta": {
-            "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S HKT"),
-            "as_of_date": as_of.strftime("%Y-%m-%d"),
-            "total_trading_days": int(len(dates)),
-            "total_tickers": int(len(tickers)),
-            "total_sectors": int(len(sectors)),
+            "generated_at": datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z"),
+            "as_of_date": close_df.index[-1].strftime("%Y-%m-%d"),
+            "total_trading_days": int(len(close_df)),
+            "total_tickers": int(close_df.shape[1]),
+            "total_sectors": int(ranking_df.shape[0]),
             "note": "Demo dataset using simulated returns; replace asset_ret_df and close_df with real market data.",
         },
-        "config": asdict(cfg),
-        "sector_ranking": json.loads(sector_tbl.round(6).to_json(orient="records")),
-        "leader_count_gate_sweep": json.loads(leader_grid.round(6).to_json(orient="records")),
-        "top2_rs_gate_sweep": json.loads(top_rs_grid.round(6).to_json(orient="records")),
-        "placebo_test_leader_lt_3": {k: (round(v, 6) if isinstance(v, float) else v) for k, v in placebo_res.items()},
+        "config": {
+            "horizon_days": cfg.horizon_days,
+            "trading_days_per_year": cfg.trading_days_per_year,
+            "n_random_trials": cfg.n_random_trials,
+            "split_ratio": cfg.split_ratio,
+            "random_seed": cfg.random_seed,
+            "lag_signal": cfg.lag_signal,
+            "gate_exposure_multiplier": cfg.gate_exposure_multiplier,
+        },
+        "sector_ranking": ranking_df.to_dict(orient="records"),
+        "leader_count_gate_sweep": leader_sweep,
+        "top2_rs_gate_sweep": top2_rs_sweep,
+        "placebo_test_leader_lt_3": placebo,
     }
 
-    out_path = out_dir / "sector_gate_summary.json"
-    with open(out_path, "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
+    out_path = Path("data/sector_gate_summary.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"Saved {out_path}")
 
 
