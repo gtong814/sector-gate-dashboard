@@ -1,11 +1,11 @@
 {
   "meta": {
-    "generated_at": "2026-12-21 04:33:17 UTC",
+    "generated_at": "2026-12-21 04:42:15 UTC",
     "as_of_date": "2026-12-18",
     "total_trading_days": 5730,
     "total_tickers": 120,
     "total_sectors": 6,
-    "note": "Demo dataset using simulated returns; replace asset_ret_df and close_df with real market data."
+    "note": "Live yfinance sector ETF dataset (with demo fallback)."
   },
   "config": {
     "horizon_days": 20,
