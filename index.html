@@ -223,7 +223,8 @@
 
       const top = data.sector_ranking[0];
       document.getElementById("kpiTopSector").textContent = top.sector;
-      document.getElementById("kpiTopSectorSub").textContent = `站上 MA50：${fmtPct(top.pct_above_ma50)} ｜ RS：${fmtPct(top.rs_spread_63d)}`;
+      const topTag = (top.pct_above_ma50 >= 0.5 && top.rs_spread_63d >= 0) ? "強勢領頭" : "抗跌／RS領先（未達雙強）";
+      document.getElementById("kpiTopSectorSub").textContent = `${topTag} · MA50 ${fmtPct(top.pct_above_ma50)} | RS ${fmtPct(top.rs_spread_63d)}`;
 
       const strongCount = data.sector_ranking.filter(s => s.pct_above_ma50 >= 0.5 && s.rs_spread_63d >= 0).length;
       document.getElementById("kpiStrongCount").textContent = strongCount;
