@@ -90,17 +90,17 @@ def generate_demo_market_data(cfg: SectorGateConfig) -> Tuple[pd.DataFrame, pd.D
 def load_yfinance_market_data(
     cfg: SectorGateConfig,
     sector_tickers: Dict[str, List[str]] | None = None,
-    period: str = "5y",
+    period: str = "3y",
 ) -> Tuple[pd.DataFrame, pd.DataFrame, Dict[str, str]]:
     """以 yfinance 抓取港股通／核心板塊日線收盤價與報酬率；失敗或資料不足時回退至 Demo 數據。"""
     if sector_tickers is None:
         sector_tickers = {
             "Index_Tech": ["2800.HK", "3033.HK", "0700.HK"],
-            "Internet_AI": ["9988.HK", "3690.HK", "01686.HK"],
-            "Pharma_Bio": ["1177.HK", "2269.HK", "06693.HK"],
-            "EV_Hardware": ["1810.HK", "9880.HK", "02276.HK"],
-            "Finance_Ins": ["2318.HK", "0388.HK", "00697.HK"],
-            "Resource_Gold": ["2899.HK", "01787.HK", "00883.HK"],
+            "Internet_AI": ["9988.HK", "3690.HK", "9618.HK"],
+            "Pharma_Bio": ["1177.HK", "2269.HK", "1801.HK"],
+            "EV_Hardware": ["1810.HK", "9880.HK", "1211.HK"],
+            "Finance_Ins": ["2318.HK", "0388.HK", "1398.HK"],
+            "Resource_Gold": ["2899.HK", "0883.HK", "1088.HK"],
         }
 
     sector_map: Dict[str, str] = {}
@@ -142,12 +142,12 @@ def load_yfinance_market_data(
         close_df.index = dt_idx
         close_df = close_df.sort_index().ffill().dropna(how="all")
 
-        valid_cols = [c for c in all_tickers if c in close_df.columns and close_df[c].notna().sum() >= 120]
+        valid_cols = [c for c in all_tickers if c in close_df.columns and close_df[c].notna().sum() >= 60]
         if len(valid_cols) < 3:
             return generate_demo_market_data(cfg)
 
         close_df = close_df[valid_cols].ffill().dropna(how="any")
-        if len(close_df) < 120:
+        if len(close_df) < 60:
             return generate_demo_market_data(cfg)
 
         asset_ret_df = close_df.pct_change().dropna(how="all").fillna(0.0)
@@ -360,7 +360,7 @@ def run_placebo_test(
 
 def main() -> None:
     cfg = SectorGateConfig()
-    close_df, asset_ret_df, sector_map = load_yfinance_market_data(cfg, period="5y")
+    close_df, asset_ret_df, sector_map = load_yfinance_market_data(cfg, period="3y")
     ranking_df, summary_df, top_rs_series = compute_sector_metrics(close_df, asset_ret_df, sector_map)
 
     leader_sweep = []
