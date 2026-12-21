@@ -267,23 +267,11 @@
              : '<span style="color:#94a3b8;">觀望／偏弱</span>');
        const actionText = isStrong ? "可做 A 級突破（0.5x）" : "只放觀察／跳過";
 
-       return `<tr><td style="text-align:left">${r.rs_rank}</td><td style="text-align:left; font-weight:600">${r.sector}</td><td>${fmtPct(r.pct_above_ma50)}</td><td class="${clsSign(r.rs_spread_63d)}">${fmtPct(r.rs_spread_63d, 2)}</td><td class="${clsSign(r.mansfield_rs_approx)}">${fmtPct(r.mansfield_rs_approx, 2)}</td><td>${gateLabel}</td><td>${actionText}</td></tr>`;
-     }).join("");
+        return `<tr><td style="text-align:left">${r.rs_rank}</td><td style="text-align:left; font-weight:600">${r.sector}</td><td>${fmtPct(r.pct_above_ma50)}</td><td class="${clsSign(r.rs_spread_63d)}">${fmtPct(r.rs_spread_63d, 2)}</td><td class="${clsSign(r.mansfield_rs_approx)}">${fmtPct(r.mansfield_rs_approx, 2)}</td><td>${gateLabel}</td><td>${actionText}</td></tr>`;
+      }).join("");
 
-             <td>${fmtPct(r.pct_above_ma50)}</td>
-             <td class="${clsSign(r.rs_spread_63d)}">${fmtPct(r.rs_spread_63d, 2)}</td>
-             <td class="${clsSign(r.mansfield_rs_approx)}">${fmtPct(r.mansfield_rs_approx, 2)}</td>
-             <td>${gateLabel}</td>
-             <td>${actionText}</td>
-         </tr>
-       `;
-     }).join("");
-
-        </tr>
-      `).join("");
-
-      const lBody = document.querySelector("#leaderTable tbody");
-      lBody.innerHTML = data.leader_count_gate_sweep.map(r => `
+       const lBody = document.querySelector("#leaderTable tbody");
+       lBody.innerHTML = data.leader_count_gate_sweep.map(r => `
         <tr>
           <td>&lt; ${r.threshold}</td>
           <td>${r.full_gate_days} (${fmtPct(r.full_gate_ratio)})</td>
