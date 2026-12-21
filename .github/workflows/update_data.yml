@@ -1,0 +1,38 @@
+name: Update Sector Gate Dashboard
+
+on:
+  schedule:
+    # Run weekdays at 09:30 UTC (17:30 HKT)
+    - cron: "30 9 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Run sector gate validation script
+        run: python scripts/run_sector_gate.py
+
+      - name: Commit updated JSON
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/sector_gate_summary.json
+          git diff --cached --quiet || git commit -m "chore: update sector_gate_summary.json"
+          git push
