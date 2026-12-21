@@ -121,7 +121,7 @@
       </div>
       <div class="meta">綠升紅跌 · Out-of-Sample &amp; Placebo Check</div>
     </header>
-
+      <div id="gate-banner" style="margin:12px 0 18px;padding:12px 16px;border-radius:10px;font-weight:700;font-size:15px;letter-spacing:0.3px;"></div>
     <section class="kpi-grid">
       <div class="kpi-card">
         <div class="kpi-label">最強領頭板塊 (Top Sector)</div>
@@ -228,7 +228,23 @@
       const strongCount = data.sector_ranking.filter(s => s.pct_above_ma50 >= 0.5 && s.rs_spread_63d >= 0).length;
       document.getElementById("kpiStrongCount").textContent = strongCount;
       document.getElementById("kpiTotalSectors").textContent = `共 ${data.sector_ranking.length} 個板塊`;
+      const mult = Number(data.config?.gate_exposure_multiplier ?? 0.5);
+      const banner = document.getElementById("gate-banner");
+      if (banner) {
+      if (strongCount >= 3) {
+      banner.style.background = "rgba(16,185,129,0.16)";
+      banner.style.border = "1px solid rgba(16,185,129,0.55)";
+      banner.style.color = "#10b981";
+      banner.textContent = `開閘（綠燈）：強勢板塊 ${strongCount} 個｜建議正常 1.0x 倉位，跟進強勢板塊突破`;
+      } else {
+      banner.style.background = "rgba(239,68,68,0.16)";
+      banner.style.border = "1px solid rgba(239,68,68,0.55)";
+      banner.style.color = "#ef4444";
+      banner.textContent = `落閘（紅燈）：強勢板塊得 ${strongCount} 個｜建議 ${mult}x 半倉，只做企穩 MA50 強勢板塊 A 級突破`;
+    }
+  }
 
+      
       const p = data.placebo_test_leader_lt_3;
       document.getElementById("kpiPlaceboRet").textContent = p.cum_ret_percentile.toFixed(1) + "%";
       document.getElementById("kpiPlaceboRetSub").textContent = `真實 ${fmtPct(p.actual_cum_ret)} vs 隨機均 ${fmtPct(p.random_cum_ret_mean)}`;
