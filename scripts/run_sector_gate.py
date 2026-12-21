@@ -18,7 +18,7 @@ class SectorGateConfig:
     split_ratio: float = 0.5
     random_seed: int = 42
     lag_signal: int = 1
-    gate_exposure_multiplier: float = 0.0  # 0.0 = 全停手；0.5 = 半倉
+    gate_exposure_multiplier: float = 0.5  # 0.0 = 全停手；0.5 = 半倉
 
 
 def _safe_bool_series(series: pd.Series, index: pd.Index) -> pd.Series:
