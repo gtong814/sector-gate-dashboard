@@ -252,14 +252,33 @@
       document.getElementById("kpiPlaceboDD").textContent = p.dd_beats_random_pct.toFixed(1) + "%";
       document.getElementById("kpiPlaceboDDSub").textContent = `真實 ${fmtPct(p.actual_max_dd)} vs 隨機中位 ${fmtPct(p.random_max_dd_median)}`;
 
-      const sBody = document.querySelector("#sectorTable tbody");
-      sBody.innerHTML = data.sector_ranking.map(r => `
-        <tr>
-          <td style="text-align:left">#${r.rs_rank}</td>
-          <td style="text-align:left; font-weight:600">${r.sector}</td>
-          <td>${fmtPct(r.pct_above_ma50)}</td>
-          <td class="${clsSign(r.rs_spread_63d)}">${fmtPct(r.rs_spread_63d, 2)}</td>
-          <td class="${clsSign(r.mansfield_rs_approx)}">${fmtPct(r.mansfield_rs_approx, 2)}</td>
+     const sHeadRow = document.querySelector("#sectorTable thead tr");
+     if (sHeadRow && sHeadRow.children.length === 5) {
+       sHeadRow.insertAdjacentHTML("beforeend", "<th>閘門狀態</th><th>突破策略</th>");
+     }
+
+     const sBody = document.querySelector("#sectorTable tbody");
+     sBody.innerHTML = data.sector_ranking.map(r => {
+       const isStrong = Number(r.pct_above_ma50) >= 0.5 && Number(r.rs_spread_63d) >= 0;
+       const gateLabel = isStrong
+         ? '<span style="color:#10b981;font-weight:700;">雙強入閘</span>'
+         : (Number(r.rs_spread_63d) >= 0
+             ? '<span style="color:#f59e0b;font-weight:700;">抗跌偏強</span>'
+             : '<span style="color:#94a3b8;">觀望／偏弱</span>');
+       const actionText = isStrong ? "可做 A 級突破（0.5x）" : "只放觀察／跳過";
+
+       return `<tr><td style="text-align:left">${r.rs_rank}</td><td style="text-align:left; font-weight:600">${r.sector}</td><td>${fmtPct(r.pct_above_ma50)}</td><td class="${clsSign(r.rs_spread_63d)}">${fmtPct(r.rs_spread_63d, 2)}</td><td class="${clsSign(r.mansfield_rs_approx)}">${fmtPct(r.mansfield_rs_approx, 2)}</td><td>${gateLabel}</td><td>${actionText}</td></tr>`;
+     }).join("");
+
+             <td>${fmtPct(r.pct_above_ma50)}</td>
+             <td class="${clsSign(r.rs_spread_63d)}">${fmtPct(r.rs_spread_63d, 2)}</td>
+             <td class="${clsSign(r.mansfield_rs_approx)}">${fmtPct(r.mansfield_rs_approx, 2)}</td>
+             <td>${gateLabel}</td>
+             <td>${actionText}</td>
+         </tr>
+       `;
+     }).join("");
+
         </tr>
       `).join("");
 
