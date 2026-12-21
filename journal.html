@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>交易日誌 × 市寬檢討儀表板</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #121b2e;
+      --card-border: #22304d;
+      --text: #e6edf7;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --input-bg: #0f172a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang HK", "Microsoft JhengHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      color: #f8fafc;
+    }
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    button {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid var(--card-border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      transition: background 0.15s;
+    }
+    button:hover { background: #334155; }
+    button.primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #fff;
+    }
+    button.primary:hover { background: #0369a1; }
+    button.danger {
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.4);
+      color: #fca5a5;
+    }
+    button.danger:hover { background: rgba(239, 68, 68, 0.28); }
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .stat-label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .stat-value {
+      font-size: 22px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 18px;
+    }
+    .card h2 {
+      margin: 0 0 12px 0;
+      font-size: 16px;
+      color: #f1f5f9;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 10px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field.wide {
+      grid-column: span 2;
+    }
+    @media (max-width: 640px) {
+      .field.wide { grid-column: span 1; }
+    }
+    label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    input, select, textarea {
+      background: var(--input-bg);
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      padding: 7px 9px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .table-wrap {
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 1180px;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--card-border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #17233a;
+      color: #cbd5e1;
+      font-weight: 600;
+      white-space: nowrap;
+      position: sticky;
+      top: 0;
+    }
+    tr:hover td { background: rgba(56, 189, 248, 0.05); }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge.green { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+    .badge.red { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+    .badge.amber { background: rgba(245, 158, 11, 0.16); color: #fde68a; }
+    .badge.blue { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+    .pos { color: var(--green); font-weight: 600; }
+    .neg { color: var(--red); font-weight: 600; }
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .hint {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>交易日誌 × 市寬檢討儀表板</h1>
+        <div class="subtitle">結合大市濾網（Stage 2/4、強勢板塊數）、共振評分與 CCASS 北水/外資籌碼（數據自動儲存在瀏覽器本機）</div>
+      </div>
+      <div class="btn-group">
+        <button onclick="exportCSV()">匯出 CSV</button>
+        <button onclick="document.getElementById('csvInput').click()">匯入 CSV</button>
+        <input type="file" id="csvInput" accept=".csv" style="display:none" onchange="importCSV(event)" />
+        <button onclick="resetDemo()">重設示範資料</button>
+      </div>
+    </header>
+
+    <div class="stats-grid" id="statsGrid"></div>
+
+    <div class="card">
+      <h2>新增交易／觀察記錄</h2>
+      <form id="tradeForm" onsubmit="addRecord(event)">
+        <div class="form-grid">
+          <div class="field">
+            <label>日期</label>
+            <input type="date" id="f_date" required />
+          </div>
+          <div class="field">
+            <label>代號／名稱</label>
+            <input type="text" id="f_ticker" placeholder="例：01177.HK 中國生物製藥" required />
+          </div>
+          <div class="field">
+            <label>動作</label>
+            <select id="f_action">
+              <option value="觀察 (未買)">觀察 (未買)</option>
+              <option value="試單買入">試單買入</option>
+              <option value="回踩加碼">回踩加碼</option>
+              <option value="減倉鎖利">減倉鎖利</option>
+              <option value="止損離場">止損離場</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>價格 (HK$)</label>
+            <input type="number" step="0.001" id="f_price" placeholder="6.330" />
+          </div>
+          <div class="field">
+            <label>大市濾網 (表A)</label>
+            <select id="f_regime">
+              <option value="逆風偏弱 (控倉)">逆風偏弱 (控倉)</option>
+              <option value="震盪整理">震盪整理</option>
+              <option value="順風進攻">順風進攻</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Stage 2 佔比 (%)</label>
+            <input type="number" step="0.1" id="f_s2" placeholder="7.9" />
+          </div>
+          <div class="field">
+            <label>Stage 4 佔比 (%)</label>
+            <input type="number" step="0.1" id="f_s4" placeholder="66.1" />
+          </div>
+          <div class="field">
+            <label>強勢板塊數</label>
+            <select id="f_leader">
+              <option value="< 1 板塊">&lt; 1 板塊</option>
+              <option value="< 2 板塊" selected>&lt; 2 板塊</option>
+              <option value="< 3 板塊">&lt; 3 板塊</option>
+              <option value="< 4 板塊">&lt; 4 板塊</option>
+              <option value="≥ 4 板塊">≥ 4 板塊</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>個股階段 & 共振分</label>
+            <input type="text" id="f_stage" placeholder="例：Stage 2A / 82分" />
+          </div>
+          <div class="field">
+            <label>50D乖離%</label>
+            <input type="number" step="0.01" id="f_dist50" placeholder="2.50" />
+          </div>
+          <div class="field">
+            <label>量比 (x)</label>
+            <input type="number" step="0.01" id="f_volratio" placeholder="1.80" />
+          </div>
+          <div class="field">
+            <label>CCASS 北水 (5D/20D淨流)</label>
+            <input type="text" id="f_south" placeholder="例：+5D / +20D 轉正" />
+          </div>
+          <div class="field">
+            <label>外資／滙豐 C00019</label>
+            <input type="text" id="f_hsbc" placeholder="例：增持 / 持平 / 減持" />
+          </div>
+          <div class="field">
+            <label>預設止損位 (HK$)</label>
+            <input type="number" step="0.001" id="f_stop" placeholder="5.800" />
+          </div>
+          <div class="field">
+            <label>實際出場價 / 盈虧%</label>
+            <input type="number" step="0.01" id="f_pnl" placeholder="例：4.5 或 -3.2 (留空=未平倉)" />
+          </div>
+          <div class="field">
+            <label>符合紀律？</label>
+            <select id="f_discipline">
+              <option value="是">是</option>
+              <option value="否">否</option>
+            </select>
+          </div>
+          <div class="field wide">
+            <label>覆盤筆記（市寬與執行檢討）</label>
+            <input type="text" id="f_notes" placeholder="記錄進場／忍手理由，以及當時是否有配合北水確認" />
+          </div>
+        </div>
+        <div style="margin-top: 12px; display: flex; gap: 8px;">
+          <button type="submit" class="primary">加入日誌</button>
+          <button type="reset">清空欄位</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="filter-bar">
+        <h2 style="margin:0; margin-right:auto;">檢討明細表</h2>
+        <select id="filterRegime" onchange="renderTable()">
+          <option value="ALL">全部大市環境</option>
+          <option value="逆風偏弱 (控倉)">只看：逆風偏弱 (控倉)</option>
+          <option value="震盪整理">只看：震盪整理</option>
+          <option value="順風進攻">只看：順風進攻</option>
+        </select>
+        <select id="filterDiscipline" onchange="renderTable()">
+          <option value="ALL">全部紀律狀態</option>
+          <option value="是">符合紀律</option>
+          <option value="否">違反紀律</option>
+        </select>
+        <input type="text" id="searchInput" placeholder="搜尋代號或筆記..." oninput="renderTable()" />
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>日期</th>
+              <th>代號／名稱</th>
+              <th>動作</th>
+              <th>價格</th>
+              <th>大市濾網</th>
+              <th>Stage 2 / 4</th>
+              <th>強勢板塊數</th>
+              <th>個股階段 & 共振分</th>
+              <th>50D乖離%</th>
+              <th>量比</th>
+              <th>CCASS 北水</th>
+              <th>滙豐 C00019</th>
+              <th>預設止損</th>
+              <th>盈虧%</th>
+              <th>紀律</th>
+              <th>覆盤筆記</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="journalBody"></tbody>
+        </table>
+      </div>
+      <div class="hint">小貼士：所有資料會即時儲存在你目前瀏覽器的 localStorage；建議每星期撳一次「匯出 CSV」做備份。</div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "hk_trading_journal_v1";
+
+    const DEFAULT_RECORDS = [
+      {
+        id: 1,
+        date: "2026-12-21",
+        ticker: "01177.HK 中國生物製藥",
+        action: "觀察 (未買)",
+        price: "6.330",
+        regime: "逆風偏弱 (控倉)",
+        s2: "7.9",
+        s4: "66.1",
+        leader: "< 2 板塊",
+        stage: "Stage 2B 延伸 / 55分",
+        dist50: "12.96",
+        volratio: "1.08",
+        south: "待補",
+        hsbc: "待補",
+        stop: "5.800",
+        pnl: "",
+        discipline: "是",
+        notes: "系統提示「高乖離忌追」，加上大市逆風，忍手等回踩 5.95–6.05 衝浪帶再配合北水確認。"
+      },
+      {
+        id: 2,
+        date: "2026-12-21",
+        ticker: "00697.HK 首程控股",
+        action: "觀察 (未買)",
+        price: "1.405",
+        regime: "逆風偏弱 (控倉)",
+        s2: "7.9",
+        s4: "66.1",
+        leader: "< 2 板塊",
+        stage: "底部反彈撞阻力",
+        dist50: "",
+        volratio: "",
+        south: "待補",
+        hsbc: "待補",
+        stop: "1.300",
+        pnl: "",
+        discipline: "是",
+        notes: "日線正逼近橙色均線帶 (1.45–1.55) 阻力，不急於高位追，等回踩 1.32–1.36 或放量突破 1.48 以上。"
+      }
+    ];
+
+    function loadRecords() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return [...DEFAULT_RECORDS];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [...DEFAULT_RECORDS];
+      } catch (e) {
+        return [...DEFAULT_RECORDS];
+      }
+    }
+
+    function saveRecords(records) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+    }
+
+    let records = loadRecords();
+
+    function setTodayDate() {
+      const el = document.getElementById("f_date");
+      if (el && !el.value) {
+        el.value = new Date().toISOString().slice(0, 10);
+      }
+    }
+
+    function renderStats() {
+      const total = records.length;
+      const closed = records.filter(r => r.pnl !== "" && r.pnl !== null && !isNaN(parseFloat(r.pnl)));
+      const wins = closed.filter(r => parseFloat(r.pnl) > 0).length;
+      const winRate = closed.length ? ((wins / closed.length) * 100).toFixed(1) + "%" : "—";
+      const avgPnl = closed.length
+        ? (closed.reduce((acc, r) => acc + parseFloat(r.pnl), 0) / closed.length).toFixed(2) + "%"
+        : "—";
+      const discCount = records.filter(r => r.discipline === "是").length;
+      const discRate = total ? ((discCount / total) * 100).toFixed(0) + "%" : "—";
+      const headwindCount = records.filter(r => r.regime.includes("逆風")).length;
+
+      document.getElementById("statsGrid").innerHTML = `
+        <div class="stat-card">
+          <div class="stat-label">總記錄筆數（含觀察）</div>
+          <div class="stat-value">${total}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">已平倉勝率 (${wins}/${closed.length})</div>
+          <div class="stat-value">${winRate}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">平均單筆盈虧</div>
+          <div class="stat-value">${avgPnl}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">紀律執行率</div>
+          <div class="stat-value" style="color:var(--green)">${discRate}</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">逆風市記錄佔比</div>
+          <div class="stat-value" style="color:var(--amber)">${total ? ((headwindCount / total) * 100).toFixed(0) + "%" : "—"}</div>
+        </div>
+      `;
+    }
+
+    function regimeBadge(regime) {
+      if (regime.includes("逆風")) return `<span class="badge red">${regime}</span>`;
+      if (regime.includes("順風")) return `<span class="badge green">${regime}</span>`;
+      return `<span class="badge amber">${regime}</span>`;
+    }
+
+    function renderTable() {
+      const fRegime = document.getElementById("filterRegime").value;
+      const fDisc = document.getElementById("filterDiscipline").value;
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+
+      const filtered = records.filter(r => {
+        if (fRegime !== "ALL" && r.regime !== fRegime) return false;
+        if (fDisc !== "ALL" && r.discipline !== fDisc) return false;
+        if (q && !(r.ticker + " " + r.notes + " " + r.stage).toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      const tbody = document.getElementById("journalBody");
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="17" style="text-align:center;color:var(--muted);padding:24px;">暫無符合條件的記錄</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(r => {
+        const pnlNum = parseFloat(r.pnl);
+        const pnlHtml = (r.pnl !== "" && !isNaN(pnlNum))
+          ? `<span class="${pnlNum >= 0 ? "pos" : "neg"}">${pnlNum >= 0 ? "+" : ""}${pnlNum.toFixed(2)}%</span>`
+          : "—";
+        const distHtml = r.dist50 !== "" ? `${r.dist50}%` : "—";
+        const volHtml = r.volratio !== "" ? `${r.volratio}x` : "—";
+        const s24 = (r.s2 !== "" || r.s4 !== "") ? `${r.s2 || "—"}% / ${r.s4 || "—"}%` : "—";
+
+        return `
+          <tr>
+            <td style="white-space:nowrap">${r.date}</td>
+            <td style="font-weight:600;white-space:nowrap">${r.ticker}</td>
+            <td style="white-space:nowrap"><span class="badge blue">${r.action}</span></td>
+            <td>${r.price || "—"}</td>
+            <td>${regimeBadge(r.regime)}</td>
+            <td style="white-space:nowrap">${s24}</td>
+            <td style="white-space:nowrap">${r.leader || "—"}</td>
+            <td>${r.stage || "—"}</td>
+            <td>${distHtml}</td>
+            <td>${volHtml}</td>
+            <td>${r.south || "—"}</td>
+            <td>${r.hsbc || "—"}</td>
+            <td>${r.stop || "—"}</td>
+            <td>${pnlHtml}</td>
+            <td><span class="badge ${r.discipline === "是" ? "green" : "red"}">${r.discipline}</span></td>
+            <td style="min-width:220px">${r.notes || ""}</td>
+            <td><button class="danger" style="padding:4px 8px;font-size:12px" onclick="deleteRecord(${r.id})">刪除</button></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function addRecord(e) {
+      e.preventDefault();
+      const newRec = {
+        id: Date.now(),
+        date: document.getElementById("f_date").value,
+        ticker: document.getElementById("f_ticker").value.trim(),
+        action: document.getElementById("f_action").value,
+        price: document.getElementById("f_price").value.trim(),
+        regime: document.getElementById("f_regime").value,
+        s2: document.getElementById("f_s2").value.trim(),
+        s4: document.getElementById("f_s4").value.trim(),
+        leader: document.getElementById("f_leader").value,
+        stage: document.getElementById("f_stage").value.trim(),
+        dist50: document.getElementById("f_dist50").value.trim(),
+        volratio: document.getElementById("f_volratio").value.trim(),
+        south: document.getElementById("f_south").value.trim(),
+        hsbc: document.getElementById("f_hsbc").value.trim(),
+        stop: document.getElementById("f_stop").value.trim(),
+        pnl: document.getElementById("f_pnl").value.trim(),
+        discipline: document.getElementById("f_discipline").value,
+        notes: document.getElementById("f_notes").value.trim()
+      };
+      records.unshift(newRec);
+      saveRecords(records);
+      renderStats();
+      renderTable();
+      document.getElementById("tradeForm").reset();
+      setTodayDate();
+    }
+
+    function deleteRecord(id) {
+      if (!confirm("確定刪除這筆記錄？")) return;
+      records = records.filter(r => r.id !== id);
+      saveRecords(records);
+      renderStats();
+      renderTable();
+    }
+
+    function resetDemo() {
+      if (!confirm("會還原為初始 2 筆示範資料（建議先匯出 CSV），確定？")) return;
+      records = [...DEFAULT_RECORDS];
+      saveRecords(records);
+      renderStats();
+      renderTable();
+    }
+
+    function exportCSV() {
+      const headers = ["date","ticker","action","price","regime","s2","s4","leader","stage","dist50","volratio","south","hsbc","stop","pnl","discipline","notes"];
+      const esc = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const rows = [headers.join(",")];
+      records.forEach(r => rows.push(headers.map(h => esc(r[h])).join(",")));
+      const blob = new Blob(["﻿" + rows.join("
+")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `trading_journal_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importCSV(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const lines = e.target.result.replace(/^﻿/, "").split(/?
+/).filter(Boolean);
+        if (lines.length < 2) return alert("CSV 內容不足");
+        const headers = lines[0].split(",").map(h => h.replace(/^"|"$/g, "").trim());
+        const imported = lines.slice(1).map((line, idx) => {
+          const vals = line.match(/(".*?"|[^",\s]+)(?=\s*,|\s*$)/g) || [];
+          const obj = { id: Date.now() + idx };
+          headers.forEach((h, i) => {
+            obj[h] = (vals[i] || "").replace(/^"|"$/g, "").replace(/""/g, '"');
+          });
+          return obj;
+        });
+        records = [...imported, ...records];
+        saveRecords(records);
+        renderStats();
+        renderTable();
+        alert(`已匯入 ${imported.length} 筆記錄`);
+      };
+      reader.readAsText(file, "UTF-8");
+      event.target.value = "";
+    }
+
+    setTodayDate();
+    renderStats();
+    renderTable();
+  </script>
+</body>
+</html>
