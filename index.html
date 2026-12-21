@@ -273,15 +273,17 @@
        const lBody = document.querySelector("#leaderTable tbody");
        lBody.innerHTML = data.leader_count_gate_sweep.map(r => `
         <tr>
+              <tr>
           <td>&lt; ${r.threshold}</td>
-        <td>${(r.full_gate_days ?? r.trigger_days ?? r.gate_days ?? r.days) ?? "—"}${r.full_gate_ratio != null ? " (" + fmtPct(r.full_gate_ratio) + ")" : ""}</td>
-        <td class="${clsSign(r.full_strat_cum_ret)}">${fmtPct(r.full_strat_cum_ret)}</td>
-        <td class="${clsSign(r.full_strat_cum_ret)}">${fmtPct(r.full_strat_cum_ret)}</td>
-        <td class="neg">${fmtPct(r.full_max_drawdown)}</td>
-        <td class="${clsSign(r.first_half_strat_cum_ret)}">${fmtPct(r.first_half_strat_cum_ret)}</td>
-        <td class="${clsSign(r.second_half_strat_cum_ret)}">${fmtPct(r.second_half_strat_cum_ret)}</td>
-        <td>${fmtNum(r.full_fwd_20d_vol_ratio, 3)}x</td>
-        
+          <td>${(r.full_gate_days ?? r.trigger_days ?? r.gate_days ?? r.days) ?? "—"}${r.full_gate_ratio != null ? " (" + fmtPct(r.full_gate_ratio) + ")" : ""}</td>
+          <td class="${clsSign(r.full_strat_cum_ret)}">${fmtPct(r.full_strat_cum_ret)}</td>
+          <td class="neg">${fmtPct(r.full_max_drawdown)}</td>
+          <td>${fmtNum(r.full_sharpe, 2)}</td>
+          <td class="${clsSign(r.first_half_strat_cum_ret)}">${fmtPct(r.first_half_strat_cum_ret)}</td>
+          <td class="${clsSign(r.second_half_strat_cum_ret)}">${fmtPct(r.second_half_strat_cum_ret)}</td>
+          <td>${fmtNum(r.full_fwd_20d_vol_ratio, 3)}x</td>
+        </tr>
+ 
       `).join("");
 
       const labels = data.sector_ranking.map(d => d.sector);
