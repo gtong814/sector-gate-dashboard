@@ -354,7 +354,7 @@ def run_placebo_test(
         "cum_ret_percentile": round(float((ret_arr <= actual_ret).mean() * 100.0), 2),
         "actual_max_dd": round(float(actual_dd), 4),
         "random_max_dd_median": round(float(np.median(dd_arr)), 4),
-        "dd_beats_random_pct": round(float((dd_arr >= actual_dd).mean() * 100.0), 2),
+        "dd_beats_random_pct": round(float((dd_arr <= actual_dd).mean() * 100.0), 2),
     }
 
 
